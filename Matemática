@@ -1,0 +1,910 @@
+<!doctype html>
+<html lang="es">
+ <head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Evaluación Trabajo en Equipo - Matemática</title>
+  <script src="/_sdk/data_sdk.js"></script>
+  <script src="/_sdk/element_sdk.js"></script>
+  <style>
+        body {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+        
+        * {
+            box-sizing: border-box;
+        }
+        
+        @keyframes bounce {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-8px); }
+        }
+        
+        @keyframes wiggle {
+            0%, 100% { transform: rotate(0deg); }
+            25% { transform: rotate(-5deg); }
+            75% { transform: rotate(5deg); }
+        }
+        
+        .bounce-animation {
+            animation: bounce 2s ease-in-out infinite;
+        }
+        
+        .wiggle-animation {
+            animation: wiggle 1.5s ease-in-out infinite;
+        }
+        
+        .circle-rating {
+            display: inline-flex;
+            gap: 8px;
+            margin-left: 8px;
+        }
+        
+        .circle {
+            width: 32px;
+            height: 32px;
+            border-radius: 50%;
+            border: 4px solid currentColor;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            display: inline-block;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.15);
+        }
+        
+        .circle.filled {
+            background: currentColor;
+            transform: scale(1.15);
+            box-shadow: 0 4px 10px rgba(0,0,0,0.25);
+        }
+        
+        .circle:hover {
+            transform: scale(1.2);
+            box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+        }
+        
+        .group-card {
+            transition: all 0.3s ease;
+        }
+        
+        .group-card:hover {
+            transform: translateY(-4px);
+            box-shadow: 0 8px 20px rgba(0,0,0,0.12);
+        }
+        
+        .progress-track {
+            position: relative;
+            height: 40px;
+            border-radius: 20px;
+            overflow: visible;
+        }
+        
+        .dog-icon {
+            position: absolute;
+            top: 50%;
+            transform: translateY(-50%);
+            font-size: 32px;
+            transition: left 0.5s ease;
+            z-index: 10;
+        }
+        
+        .student-list {
+            min-height: 120px;
+            resize: vertical;
+        }
+        
+        .course-chip {
+            display: inline-block;
+            padding: 8px 16px;
+            margin: 4px;
+            border-radius: 20px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+        
+        .course-chip:hover {
+            transform: scale(1.05);
+        }
+    </style>
+  <style>@view-transition { navigation: auto; }</style>
+  <script src="https://cdn.tailwindcss.com" type="text/javascript"></script>
+ </head>
+ <body>
+  <div id="app"></div>
+  <script>
+        const defaultConfig = {
+            background_color: "#fef3c7",
+            surface_color: "#fef9e7",
+            text_color: "#7c2d12",
+            primary_action_color: "#fb923c",
+            secondary_action_color: "#a78bfa",
+            font_family: "Comic Sans MS",
+            font_size: 16,
+            page_title: "Evaluación del Trabajo en Equipo – Matemática",
+            page_subtitle: "Organiza los grupos de trabajo y evalúa sus avances de forma visual y entretenida.",
+            students_title: "Listas de Cursos",
+            students_note: "Guarda listas de estudiantes de diferentes cursos para reutilizarlas.",
+            group_size_title: "Tamaño de los grupos",
+            create_groups_button: "Crear grupos aleatorios",
+            max_rating: "5",
+            progress_msg_1: "El perrito recién comienza su camino.",
+            progress_msg_2: "Va avanzando, ¡buen trabajo!",
+            progress_msg_3: "¡Está muy cerca del huesito!"
+        };
+
+        let config = { ...defaultConfig };
+        let allData = [];
+        let isLoading = false;
+        let studentList = "";
+        let groupSize = 3;
+        let courseName = "";
+        let currentCategoryTemplate = ["Participación", "Responsabilidad", "Colaboración", "Comunicación", "Resolución de problemas"];
+
+        const dataHandler = {
+            onDataChanged(data) {
+                allData = data;
+                renderApp();
+            }
+        };
+
+        async function initApp() {
+            const initResult = await window.dataSdk.init(dataHandler);
+            if (!initResult.isOk) {
+                console.error("Error al inicializar");
+            }
+        }
+
+        function generateId() {
+            return Date.now().toString(36) + Math.random().toString(36).substr(2);
+        }
+
+        function getGroups() {
+            return allData.filter(item => item.type === 'group');
+        }
+
+        function getCourses() {
+            return allData.filter(item => item.type === 'course');
+        }
+
+        function getMaxRating() {
+            const maxRatingStr = config.max_rating || defaultConfig.max_rating;
+            const maxRating = parseInt(maxRatingStr) || 5;
+            return Math.max(1, Math.min(10, maxRating));
+        }
+
+        function getProgressMessage(level, totalCategories) {
+            const msg1 = config.progress_msg_1 || defaultConfig.progress_msg_1;
+            const msg2 = config.progress_msg_2 || defaultConfig.progress_msg_2;
+            const msg3 = config.progress_msg_3 || defaultConfig.progress_msg_3;
+            
+            const maxRating = getMaxRating();
+            const percentage = totalCategories > 0 ? (level / maxRating) : 0;
+            
+            if (percentage <= 0.33) return msg1;
+            if (percentage <= 0.66) return msg2;
+            return msg3;
+        }
+
+        async function saveCourse() {
+            if (!courseName.trim() || !studentList.trim()) {
+                showNotification("⚠️ Ingresa un nombre de curso y la lista de estudiantes", "error");
+                return;
+            }
+
+            if (allData.length >= 999) {
+                showNotification("⚠️ Límite alcanzado: máximo 999 elementos", "error");
+                return;
+            }
+
+            const newCourse = {
+                id: generateId(),
+                type: "course",
+                course_name: courseName.trim(),
+                student_list: studentList.trim(),
+                created_at: new Date().toISOString()
+            };
+
+            isLoading = true;
+            renderApp();
+
+            const result = await window.dataSdk.create(newCourse);
+            
+            isLoading = false;
+
+            if (result.isOk) {
+                showNotification("✅ Lista de curso guardada", "success");
+                courseName = "";
+            } else {
+                showNotification("Error al guardar la lista", "error");
+            }
+        }
+
+        function loadCourse(course) {
+            studentList = course.student_list;
+            courseName = course.course_name;
+            renderApp();
+            showNotification(`📋 Lista "${course.course_name}" cargada`, "success");
+        }
+
+        async function deleteCourse(course) {
+            const confirmDelete = document.getElementById(`confirm-delete-course-${course.id}`);
+            if (confirmDelete.style.display === 'none' || !confirmDelete.style.display) {
+                confirmDelete.style.display = 'inline-block';
+                setTimeout(() => {
+                    confirmDelete.style.display = 'none';
+                }, 3000);
+                return;
+            }
+
+            isLoading = true;
+            renderApp();
+
+            const result = await window.dataSdk.delete(course);
+            
+            isLoading = false;
+
+            if (result.isOk) {
+                showNotification("Lista eliminada", "success");
+            } else {
+                showNotification("Error al eliminar la lista", "error");
+            }
+        }
+
+        function distributeStudentsIntoGroups() {
+            if (!studentList.trim()) {
+                showNotification("⚠️ Por favor ingresa primero los estudiantes del curso", "error");
+                return;
+            }
+
+            const students = studentList.split('\n').filter(s => s.trim()).map(s => s.trim());
+            
+            if (students.length === 0) {
+                showNotification("⚠️ No hay estudiantes válidos para distribuir", "error");
+                return;
+            }
+
+            const shuffled = [...students].sort(() => Math.random() - 0.5);
+            const numGroups = Math.ceil(students.length / groupSize);
+            
+            const groups = [];
+            for (let i = 0; i < numGroups; i++) {
+                const start = i * groupSize;
+                const end = start + groupSize;
+                const groupMembers = shuffled.slice(start, end);
+                groups.push(groupMembers);
+            }
+
+            return groups;
+        }
+
+        async function createGroupsWithStudents() {
+            const distributedGroups = distributeStudentsIntoGroups();
+            if (!distributedGroups) return;
+
+            if (allData.length + distributedGroups.length > 999) {
+                showNotification("⚠️ No se pueden crear tantos grupos (límite 999)", "error");
+                return;
+            }
+
+            isLoading = true;
+            renderApp();
+
+            let successCount = 0;
+            const existingGroups = getGroups();
+            
+            for (let i = 0; i < distributedGroups.length; i++) {
+                const groupNumber = existingGroups.length + successCount + 1;
+                const members = distributedGroups[i].join('\n');
+                
+                const initialRatings = {};
+                currentCategoryTemplate.forEach((_, idx) => {
+                    initialRatings[`cat_${idx}`] = 0;
+                });
+                
+                const newGroup = {
+                    id: generateId(),
+                    type: "group",
+                    group_name: `Grupo ${groupNumber}`,
+                    members: members,
+                    categories: JSON.stringify(currentCategoryTemplate),
+                    ratings: JSON.stringify(initialRatings),
+                    progress_level: 0,
+                    created_at: new Date().toISOString()
+                };
+
+                const result = await window.dataSdk.create(newGroup);
+                if (result.isOk) {
+                    successCount++;
+                }
+            }
+
+            isLoading = false;
+
+            if (successCount === distributedGroups.length) {
+                showNotification(`✅ ${successCount} grupos creados con éxito!`, "success");
+            } else {
+                showNotification(`⚠️ Solo se crearon ${successCount} de ${distributedGroups.length} grupos`, "error");
+            }
+        }
+
+        async function updateGroupRating(group, categoryIndex, value) {
+            const ratings = JSON.parse(group.ratings || '{}');
+            ratings[`cat_${categoryIndex}`] = value;
+            
+            const totalScore = Object.values(ratings).reduce((sum, val) => sum + val, 0);
+            const categories = JSON.parse(group.categories || '[]');
+            const avgLevel = categories.length > 0 ? Math.round(totalScore / categories.length) : 0;
+
+            const updatedGroup = {
+                ...group,
+                ratings: JSON.stringify(ratings),
+                progress_level: avgLevel
+            };
+
+            isLoading = true;
+            const result = await window.dataSdk.update(updatedGroup);
+            isLoading = false;
+
+            if (!result.isOk) {
+                showNotification("Error al actualizar evaluación", "error");
+            }
+        }
+
+        async function updateGroupMembers(group, members) {
+            const updatedGroup = { ...group, members };
+            
+            isLoading = true;
+            const result = await window.dataSdk.update(updatedGroup);
+            isLoading = false;
+
+            if (!result.isOk) {
+                showNotification("Error al actualizar integrantes", "error");
+            }
+        }
+
+        async function updateGroupCategoryName(group, categoryIndex, newName) {
+            const categories = JSON.parse(group.categories || '[]');
+            categories[categoryIndex] = newName.trim() || `Categoría ${categoryIndex + 1}`;
+            
+            const updatedGroup = {
+                ...group,
+                categories: JSON.stringify(categories)
+            };
+            
+            isLoading = true;
+            const result = await window.dataSdk.update(updatedGroup);
+            isLoading = false;
+
+            if (!result.isOk) {
+                showNotification("Error al actualizar categoría", "error");
+            }
+        }
+
+        async function addCategoryToGroup(group) {
+            const categories = JSON.parse(group.categories || '[]');
+            const ratings = JSON.parse(group.ratings || '{}');
+            
+            const newIndex = categories.length;
+            categories.push(`Categoría ${newIndex + 1}`);
+            ratings[`cat_${newIndex}`] = 0;
+            
+            const updatedGroup = {
+                ...group,
+                categories: JSON.stringify(categories),
+                ratings: JSON.stringify(ratings)
+            };
+            
+            isLoading = true;
+            const result = await window.dataSdk.update(updatedGroup);
+            isLoading = false;
+
+            if (result.isOk) {
+                showNotification("✅ Categoría agregada", "success");
+            } else {
+                showNotification("Error al agregar categoría", "error");
+            }
+        }
+
+        async function removeCategoryFromGroup(group, categoryIndex) {
+            const categories = JSON.parse(group.categories || '[]');
+            const ratings = JSON.parse(group.ratings || '{}');
+            
+            if (categories.length <= 1) {
+                showNotification("⚠️ Debe haber al menos una categoría", "error");
+                return;
+            }
+            
+            categories.splice(categoryIndex, 1);
+            
+            const newRatings = {};
+            categories.forEach((_, idx) => {
+                const oldKey = idx < categoryIndex ? `cat_${idx}` : `cat_${idx + 1}`;
+                newRatings[`cat_${idx}`] = ratings[oldKey] || 0;
+            });
+            
+            const totalScore = Object.values(newRatings).reduce((sum, val) => sum + val, 0);
+            const avgLevel = categories.length > 0 ? Math.round(totalScore / categories.length) : 0;
+            
+            const updatedGroup = {
+                ...group,
+                categories: JSON.stringify(categories),
+                ratings: JSON.stringify(newRatings),
+                progress_level: avgLevel
+            };
+            
+            isLoading = true;
+            const result = await window.dataSdk.update(updatedGroup);
+            isLoading = false;
+
+            if (result.isOk) {
+                showNotification("✅ Categoría eliminada", "success");
+            } else {
+                showNotification("Error al eliminar categoría", "error");
+            }
+        }
+
+        async function deleteGroup(group) {
+            const confirmDelete = document.getElementById(`confirm-delete-${group.id}`);
+            if (confirmDelete.style.display === 'none' || !confirmDelete.style.display) {
+                confirmDelete.style.display = 'inline-block';
+                setTimeout(() => {
+                    confirmDelete.style.display = 'none';
+                }, 3000);
+                return;
+            }
+
+            isLoading = true;
+            renderApp();
+
+            const result = await window.dataSdk.delete(group);
+            
+            isLoading = false;
+
+            if (result.isOk) {
+                showNotification("Grupo eliminado", "success");
+            } else {
+                showNotification("Error al eliminar el grupo", "error");
+            }
+        }
+
+        function showNotification(text, type) {
+            const notif = document.createElement('div');
+            const bgColor = type === 'success' ? '#10b981' : '#ef4444';
+            notif.style.cssText = `
+                position: fixed;
+                top: 20px;
+                right: 20px;
+                background: ${bgColor};
+                color: white;
+                padding: 16px 24px;
+                border-radius: 12px;
+                box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+                z-index: 1000;
+                font-size: ${config.font_size}px;
+                font-family: ${config.font_family}, sans-serif;
+            `;
+            notif.textContent = text;
+            document.body.appendChild(notif);
+            setTimeout(() => notif.remove(), 3000);
+        }
+
+        function renderApp() {
+            const customFont = config.font_family || defaultConfig.font_family;
+            const baseFontSize = config.font_size || defaultConfig.font_size;
+            const bgColor = config.background_color || defaultConfig.background_color;
+            const surfaceColor = config.surface_color || defaultConfig.surface_color;
+            const textColor = config.text_color || defaultConfig.text_color;
+            const primaryColor = config.primary_action_color || defaultConfig.primary_action_color;
+            const secondaryColor = config.secondary_action_color || defaultConfig.secondary_action_color;
+            const maxRating = getMaxRating();
+
+            const groups = getGroups();
+            const courses = getCourses();
+
+            const app = document.getElementById('app');
+            app.innerHTML = `
+                <div style="background: ${bgColor}; min-height: 100%; width: 100%; font-family: ${customFont}, sans-serif; color: ${textColor}; padding: 24px 16px;">
+                    
+                    <!-- Encabezado -->
+                    <header style="text-align: center; margin-bottom: 40px; padding: 32px; background: linear-gradient(135deg, ${primaryColor}20, ${secondaryColor}20); border-radius: 30px; border: 6px dashed ${primaryColor}; box-shadow: 0 8px 24px rgba(0,0,0,0.12), inset 0 2px 8px rgba(255,255,255,0.5);">
+                        <div style="font-size: ${baseFontSize * 3}px; margin-bottom: 16px; filter: drop-shadow(2px 2px 4px rgba(0,0,0,0.2));">
+                            <span class="bounce-animation" style="display: inline-block;">🐶</span>
+                            <span class="wiggle-animation" style="display: inline-block;">🍖</span>
+                            <span class="bounce-animation" style="display: inline-block; animation-delay: 0.3s;">📊</span>
+                            <span class="wiggle-animation" style="display: inline-block; animation-delay: 0.5s;">✏️</span>
+                        </div>
+                        <h1 style="font-size: ${baseFontSize * 2}px; font-weight: bold; margin: 12px 0; color: ${textColor}; line-height: 1.3; text-shadow: 2px 2px 0px ${primaryColor}40;">
+                            ${config.page_title || defaultConfig.page_title}
+                        </h1>
+                        <p style="font-size: ${baseFontSize * 1.1}px; color: ${textColor}; margin: 16px auto 0; max-width: 600px; font-weight: 600;">
+                            ${config.page_subtitle || defaultConfig.page_subtitle}
+                        </p>
+                    </header>
+
+                    <!-- Sección: Listas de cursos guardadas -->
+                    <section style="background: ${surfaceColor}; padding: 24px; border-radius: 20px; border: 5px solid ${primaryColor}; margin-bottom: 24px; box-shadow: 0 6px 16px rgba(0,0,0,0.1); max-width: 800px; margin-left: auto; margin-right: auto; margin-bottom: 24px;">
+                        <h2 style="font-size: ${baseFontSize * 1.5}px; font-weight: bold; color: ${textColor}; margin-bottom: 12px; display: flex; align-items: center; gap: 8px; text-shadow: 1px 1px 0px ${primaryColor}40;">
+                            📚 ${config.students_title || defaultConfig.students_title}
+                        </h2>
+                        <p style="font-size: ${baseFontSize * 0.85}px; color: ${textColor}; opacity: 0.7; margin-bottom: 16px;">
+                            ${config.students_note || defaultConfig.students_note}
+                        </p>
+                        
+                        ${courses.length === 0 ? `
+                            <p style="text-align: center; padding: 20px; font-size: ${baseFontSize * 0.9}px; color: ${textColor}; opacity: 0.6;">
+                                No hay listas guardadas. Crea una lista más abajo.
+                            </p>
+                        ` : `
+                            <div style="display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px;">
+                                ${courses.map(course => `
+                                    <div class="course-chip" style="background: linear-gradient(135deg, ${primaryColor}, ${secondaryColor}); color: white; position: relative; border: 3px solid white; box-shadow: 0 4px 8px rgba(0,0,0,0.15);">
+                                        <button 
+                                            onclick="handleLoadCourse('${course.id}')"
+                                            style="background: none; border: none; color: white; cursor: pointer; padding: 0; font-family: ${customFont}, sans-serif; font-size: ${baseFontSize * 0.95}px; font-weight: bold; text-shadow: 1px 1px 2px rgba(0,0,0,0.3);">
+                                            📋 ${course.course_name}
+                                        </button>
+                                        <button 
+                                            onclick="handleDeleteCourse('${course.id}')"
+                                            style="background: rgba(255,255,255,0.4); border: 2px solid white; border-radius: 50%; width: 24px; height: 24px; margin-left: 8px; cursor: pointer; font-size: ${baseFontSize * 0.8}px; color: white; font-weight: bold;">
+                                            ×
+                                        </button>
+                                        <div id="confirm-delete-course-${course.id}" style="display: none; position: absolute; top: -30px; left: 0; background: #fee2e2; color: #991b1b; padding: 4px 8px; border-radius: 6px; font-size: ${baseFontSize * 0.7}px; white-space: nowrap;">
+                                            ¿Eliminar? Click de nuevo
+                                        </div>
+                                    </div>
+                                `).join('')}
+                            </div>
+                        `}
+                    </section>
+
+                    <!-- Sección: Crear nueva lista -->
+                    <section style="background: ${surfaceColor}; padding: 24px; border-radius: 20px; border: 5px solid ${secondaryColor}; margin-bottom: 24px; box-shadow: 0 6px 16px rgba(0,0,0,0.1); max-width: 800px; margin-left: auto; margin-right: auto; margin-bottom: 24px;">
+                        <h2 style="font-size: ${baseFontSize * 1.5}px; font-weight: bold; color: ${textColor}; margin-bottom: 16px; display: flex; align-items: center; gap: 8px; text-shadow: 1px 1px 0px ${secondaryColor}40;">
+                            ✏️ Crear o Editar Lista de Estudiantes
+                        </h2>
+                        
+                        <label style="display: block; font-size: ${baseFontSize * 0.95}px; font-weight: bold; color: ${textColor}; margin-bottom: 8px;">
+                            🏫 Nombre del curso:
+                        </label>
+                        <input 
+                            type="text" 
+                            id="courseName"
+                            value="${courseName}"
+                            placeholder="Ej: 5to A, Matemática Avanzada"
+                            style="width: 100%; padding: 14px; border: 4px solid ${secondaryColor}; border-radius: 16px; font-size: ${baseFontSize * 1.05}px; font-family: ${customFont}, sans-serif; color: ${textColor}; background: white; margin-bottom: 20px; box-shadow: inset 0 2px 4px rgba(0,0,0,0.08);"
+                        >
+                        
+                        <label style="display: block; font-size: ${baseFontSize * 0.95}px; font-weight: bold; color: ${textColor}; margin-bottom: 8px;">
+                            👦👧 Lista de estudiantes (uno por línea):
+                        </label>
+                        <textarea 
+                            id="studentList"
+                            placeholder="Ejemplo:&#10;María González&#10;Juan Pérez&#10;Ana López"
+                            class="student-list"
+                            style="width: 100%; padding: 16px; border: 4px solid ${primaryColor}; border-radius: 16px; font-size: ${baseFontSize}px; font-family: ${customFont}, sans-serif; color: ${textColor}; background: white; resize: vertical; margin-bottom: 20px; box-shadow: inset 0 2px 4px rgba(0,0,0,0.08);"
+                        >${studentList}</textarea>
+                        
+                        <button 
+                            onclick="handleSaveCourse()"
+                            ${isLoading ? 'disabled' : ''}
+                            style="background: linear-gradient(135deg, ${secondaryColor}, ${primaryColor}); color: white; padding: 14px 32px; border: 4px solid white; border-radius: 20px; font-size: ${baseFontSize * 1.1}px; font-weight: bold; cursor: ${isLoading ? 'not-allowed' : 'pointer'}; opacity: ${isLoading ? '0.6' : '1'}; font-family: ${customFont}, sans-serif; box-shadow: 0 4px 12px rgba(0,0,0,0.15); text-shadow: 1px 1px 2px rgba(0,0,0,0.2); transform: ${isLoading ? 'scale(1)' : 'scale(1.02)'}; transition: all 0.2s;">
+                            💾 Guardar lista
+                        </button>
+                    </section>
+
+                    <!-- Sección: Tamaño de grupo -->
+                    <section style="background: ${surfaceColor}; padding: 24px; border-radius: 20px; border: 5px solid ${primaryColor}; margin-bottom: 24px; box-shadow: 0 6px 16px rgba(0,0,0,0.1); max-width: 800px; margin-left: auto; margin-right: auto; margin-bottom: 24px;">
+                        <h2 style="font-size: ${baseFontSize * 1.5}px; font-weight: bold; color: ${textColor}; margin-bottom: 16px; display: flex; align-items: center; gap: 8px; text-shadow: 1px 1px 0px ${primaryColor}40;">
+                            👫 ${config.group_size_title || defaultConfig.group_size_title}
+                        </h2>
+                        <div style="display: flex; align-items: center; gap: 12px;">
+                            <input 
+                                type="number" 
+                                id="groupSize"
+                                min="2" 
+                                max="8" 
+                                value="${groupSize}"
+                                style="width: 90px; padding: 16px; border: 4px solid ${secondaryColor}; border-radius: 16px; font-size: ${baseFontSize * 1.4}px; font-weight: bold; text-align: center; color: ${textColor}; background: white; box-shadow: inset 0 2px 4px rgba(0,0,0,0.08);"
+                            >
+                            <span style="font-size: ${baseFontSize * 1.05}px; color: ${textColor}; font-weight: 600;">estudiantes por grupo</span>
+                        </div>
+                    </section>
+
+                    <!-- Botón crear grupos -->
+                    <div style="text-align: center; margin-bottom: 32px; max-width: 800px; margin-left: auto; margin-right: auto; margin-bottom: 32px;">
+                        <button 
+                            onclick="handleCreateGroups()"
+                            ${isLoading ? 'disabled' : ''}
+                            style="background: linear-gradient(135deg, ${primaryColor}, ${secondaryColor}); color: white; padding: 20px 48px; border: 5px solid white; border-radius: 25px; font-size: ${baseFontSize * 1.3}px; font-weight: bold; cursor: ${isLoading ? 'not-allowed' : 'pointer'}; opacity: ${isLoading ? '0.6' : '1'}; box-shadow: 0 8px 20px rgba(0,0,0,0.2); transition: all 0.3s; font-family: ${customFont}, sans-serif; text-shadow: 2px 2px 4px rgba(0,0,0,0.3); transform: ${isLoading ? 'scale(1)' : 'scale(1.05)'};"
+                        >
+                            ${isLoading ? '⏳ Creando grupos...' : `✨ ${config.create_groups_button || defaultConfig.create_groups_button}`}
+                        </button>
+                    </div>
+
+                    <!-- Tarjetas de grupos -->
+                    <div style="max-width: 1200px; margin: 0 auto;">
+                        ${groups.length === 0 ? `
+                            <div style="text-align: center; padding: 48px 24px; background: ${surfaceColor}; border-radius: 16px; box-shadow: 0 2px 8px rgba(0,0,0,0.06);">
+                                <div style="font-size: ${baseFontSize * 3}px; margin-bottom: 16px;">📋</div>
+                                <p style="font-size: ${baseFontSize * 1.1}px; color: ${textColor}; opacity: 0.7;">Aún no hay grupos creados</p>
+                                <p style="font-size: ${baseFontSize * 0.9}px; color: ${textColor}; opacity: 0.6; margin-top: 8px;">¡Haz clic en el botón de arriba para crear tu primer grupo!</p>
+                            </div>
+                        ` : `
+                            <div style="display: grid; gap: 24px; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));">
+                                ${groups.map(group => {
+                                    const categories = JSON.parse(group.categories || '[]');
+                                    const ratings = JSON.parse(group.ratings || '{}');
+                                    
+                                    const progressPercent = maxRating > 0 ? (group.progress_level / maxRating) * 100 : 0;
+                                    const dogPosition = Math.max(0, Math.min(85, progressPercent - 5));
+                                    const progressMsg = getProgressMessage(group.progress_level, categories.length);
+                                    
+                                    const categoryIcons = ['🙋‍♀️', '✅', '🤝', '💬', '🧠', '⭐', '🎯', '💡', '🔥', '✨'];
+                                    
+                                    return `
+                                        <div class="group-card" style="background: ${surfaceColor}; padding: 24px; border-radius: 20px; border: 5px solid ${primaryColor}; box-shadow: 0 6px 16px rgba(0,0,0,0.12);">
+                                            <h3 style="font-size: ${baseFontSize * 1.4}px; font-weight: bold; color: ${textColor}; margin-bottom: 16px; display: flex; justify-content: space-between; align-items: center; text-shadow: 1px 1px 0px ${primaryColor}40;">
+                                                <span>🎯 ${group.group_name}</span>
+                                                <button 
+                                                    onclick="handleDeleteGroup('${group.id}')"
+                                                    style="background: #fecaca; color: #991b1b; border: 3px solid white; border-radius: 12px; padding: 8px 14px; font-size: ${baseFontSize * 0.8}px; cursor: pointer; font-family: ${customFont}, sans-serif; font-weight: bold; box-shadow: 0 2px 6px rgba(0,0,0,0.15);">
+                                                    🗑️
+                                                </button>
+                                            </h3>
+                                            
+                                            <div id="confirm-delete-${group.id}" style="display: none; background: #fee2e2; padding: 8px; border-radius: 8px; margin-bottom: 12px; text-align: center;">
+                                                <p style="font-size: ${baseFontSize * 0.8}px; color: #991b1b; margin: 0;">¿Eliminar? Haz clic de nuevo</p>
+                                            </div>
+
+                                            <div style="margin-bottom: 20px;">
+                                                <label style="display: block; font-size: ${baseFontSize * 0.95}px; font-weight: bold; color: ${textColor}; margin-bottom: 8px;">👦👧 Integrantes:</label>
+                                                <textarea 
+                                                    onblur="handleUpdateMembers('${group.id}', this.value)"
+                                                    placeholder="Escribe los nombres..."
+                                                    style="width: 100%; min-height: 80px; padding: 14px; border: 4px solid ${primaryColor}; border-radius: 12px; font-size: ${baseFontSize}px; font-family: ${customFont}, sans-serif; color: ${textColor}; background: white; resize: vertical; box-shadow: inset 0 2px 4px rgba(0,0,0,0.08);"
+                                                >${group.members}</textarea>
+                                            </div>
+
+                                            <div style="margin-bottom: 24px;">
+                                                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+                                                    <h4 style="font-size: ${baseFontSize * 1.05}px; font-weight: bold; color: ${textColor}; margin: 0; text-shadow: 1px 1px 0px ${secondaryColor}40;">📝 Categorías de Evaluación</h4>
+                                                    <button 
+                                                        onclick="handleAddCategory('${group.id}')"
+                                                        style="background: linear-gradient(135deg, ${primaryColor}, ${secondaryColor}); color: white; border: 3px solid white; border-radius: 12px; padding: 8px 16px; font-size: ${baseFontSize * 0.8}px; cursor: pointer; font-family: ${customFont}, sans-serif; font-weight: bold; box-shadow: 0 3px 8px rgba(0,0,0,0.15); text-shadow: 1px 1px 2px rgba(0,0,0,0.2);">
+                                                        + Agregar
+                                                    </button>
+                                                </div>
+                                                
+                                                ${categories.length === 0 ? `
+                                                    <p style="text-align: center; padding: 12px; font-size: ${baseFontSize * 0.85}px; color: ${textColor}; opacity: 0.6;">
+                                                        No hay categorías. Haz clic en "+ Agregar"
+                                                    </p>
+                                                ` : categories.map((catName, idx) => `
+                                                    <div style="margin-bottom: 12px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; background: linear-gradient(135deg, ${primaryColor}15, ${secondaryColor}15); padding: 12px; border-radius: 12px; border: 3px solid ${secondaryColor};">
+                                                        <div style="display: flex; align-items: center; gap: 4px; min-width: 140px; flex: 1;">
+                                                            <span style="font-size: ${baseFontSize * 1.1}px;">${categoryIcons[idx % categoryIcons.length]}</span>
+                                                            <input 
+                                                                type="text" 
+                                                                value="${catName}"
+                                                                onblur="handleUpdateCategoryName('${group.id}', ${idx}, this.value)"
+                                                                style="border: none; border-bottom: 3px solid transparent; background: transparent; font-size: ${baseFontSize * 0.9}px; color: ${textColor}; padding: 4px 6px; font-family: ${customFont}, sans-serif; flex: 1; min-width: 80px; font-weight: 600;"
+                                                                onfocus="this.style.borderBottomColor='${primaryColor}'"
+                                                                onblur="this.style.borderBottomColor='transparent'"
+                                                            >
+                                                            <button 
+                                                                onclick="handleRemoveCategory('${group.id}', ${idx})"
+                                                                style="background: #fecaca; color: #991b1b; border: 2px solid white; border-radius: 8px; padding: 4px 8px; font-size: ${baseFontSize * 0.75}px; cursor: pointer; font-weight: bold;">
+                                                                ×
+                                                            </button>
+                                                        </div>
+                                                        <div class="circle-rating" style="color: ${secondaryColor};">
+                                                            ${Array.from({length: maxRating}, (_, i) => i + 1).map(num => `
+                                                                <span 
+                                                                    class="circle ${(ratings[`cat_${idx}`] || 0) >= num ? 'filled' : ''}"
+                                                                    onclick="handleRatingChange('${group.id}', ${idx}, ${num})"
+                                                                ></span>
+                                                            `).join('')}
+                                                        </div>
+                                                    </div>
+                                                `).join('')}
+                                            </div>
+
+                                            <!-- Barra de progreso con perrito -->
+                                            <div style="margin-top: 24px; padding: 20px; background: linear-gradient(135deg, ${primaryColor}10, ${secondaryColor}10); border-radius: 16px; border: 4px dashed ${secondaryColor};">
+                                                <h4 style="font-size: ${baseFontSize * 1.05}px; font-weight: bold; color: ${textColor}; margin-bottom: 16px; text-align: center; text-shadow: 1px 1px 0px ${primaryColor}40;">🏆 Progreso del Grupo</h4>
+                                                
+                                                <div class="progress-track" style="background: linear-gradient(to right, ${primaryColor}, ${secondaryColor}); opacity: 0.4; border-radius: 20px; border: 3px solid white; box-shadow: inset 0 2px 8px rgba(0,0,0,0.1);">
+                                                </div>
+                                                
+                                                <div style="position: relative; margin-top: -40px;">
+                                                    <div class="dog-icon bounce-animation" style="left: ${dogPosition}%; filter: drop-shadow(2px 2px 4px rgba(0,0,0,0.3));">🐶</div>
+                                                    <div style="position: absolute; right: 0; top: 50%; transform: translateY(-50%); font-size: 32px; filter: drop-shadow(2px 2px 4px rgba(0,0,0,0.3));">🍖</div>
+                                                </div>
+                                                
+                                                <p style="font-size: ${baseFontSize * 0.9}px; color: ${textColor}; text-align: center; margin-top: 20px; font-style: italic; font-weight: 600;">
+                                                    "${progressMsg}"
+                                                </p>
+                                                
+                                                <div style="text-align: center; margin-top: 16px;">
+                                                    <span style="display: inline-block; background: linear-gradient(135deg, ${primaryColor}, ${secondaryColor}); color: white; padding: 10px 20px; border-radius: 20px; font-size: ${baseFontSize}px; font-weight: bold; border: 3px solid white; box-shadow: 0 4px 10px rgba(0,0,0,0.15); text-shadow: 1px 1px 2px rgba(0,0,0,0.3);">
+                                                        ${group.progress_level}/${maxRating} ⭐
+                                                    </span>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    `;
+                                }).join('')}
+                            </div>
+                        `}
+                    </div>
+                </div>
+            `;
+
+            const studentListEl = document.getElementById('studentList');
+            if (studentListEl) {
+                studentListEl.addEventListener('input', (e) => {
+                    studentList = e.target.value;
+                });
+            }
+
+            const courseNameEl = document.getElementById('courseName');
+            if (courseNameEl) {
+                courseNameEl.addEventListener('input', (e) => {
+                    courseName = e.target.value;
+                });
+            }
+
+            const groupSizeEl = document.getElementById('groupSize');
+            if (groupSizeEl) {
+                groupSizeEl.addEventListener('change', (e) => {
+                    groupSize = parseInt(e.target.value) || 3;
+                });
+            }
+        }
+
+        window.handleSaveCourse = function() {
+            saveCourse();
+        };
+
+        window.handleLoadCourse = function(courseId) {
+            const course = allData.find(c => c.id === courseId);
+            if (course) {
+                loadCourse(course);
+            }
+        };
+
+        window.handleDeleteCourse = function(courseId) {
+            const course = allData.find(c => c.id === courseId);
+            if (course) {
+                deleteCourse(course);
+            }
+        };
+
+        window.handleCreateGroups = function() {
+            createGroupsWithStudents();
+        };
+
+        window.handleRatingChange = function(groupId, categoryIndex, value) {
+            const group = allData.find(g => g.id === groupId);
+            if (group) {
+                updateGroupRating(group, categoryIndex, value);
+            }
+        };
+
+        window.handleUpdateMembers = function(groupId, members) {
+            const group = allData.find(g => g.id === groupId);
+            if (group && group.members !== members) {
+                updateGroupMembers(group, members);
+            }
+        };
+
+        window.handleUpdateCategoryName = function(groupId, categoryIndex, newName) {
+            const group = allData.find(g => g.id === groupId);
+            if (group) {
+                updateGroupCategoryName(group, categoryIndex, newName);
+            }
+        };
+
+        window.handleAddCategory = function(groupId) {
+            const group = allData.find(g => g.id === groupId);
+            if (group) {
+                addCategoryToGroup(group);
+            }
+        };
+
+        window.handleRemoveCategory = function(groupId, categoryIndex) {
+            const group = allData.find(g => g.id === groupId);
+            if (group) {
+                removeCategoryFromGroup(group, categoryIndex);
+            }
+        };
+
+        window.handleDeleteGroup = function(groupId) {
+            const group = allData.find(g => g.id === groupId);
+            if (group) {
+                deleteGroup(group);
+            }
+        };
+
+        async function onConfigChange(newConfig) {
+            config = { ...config, ...newConfig };
+            renderApp();
+        }
+
+        const element = {
+            defaultConfig,
+            onConfigChange,
+            mapToCapabilities: (config) => ({
+                recolorables: [
+                    {
+                        get: () => config.background_color || defaultConfig.background_color,
+                        set: (value) => {
+                            config.background_color = value;
+                            window.elementSdk.setConfig({ background_color: value });
+                        }
+                    },
+                    {
+                        get: () => config.surface_color || defaultConfig.surface_color,
+                        set: (value) => {
+                            config.surface_color = value;
+                            window.elementSdk.setConfig({ surface_color: value });
+                        }
+                    },
+                    {
+                        get: () => config.text_color || defaultConfig.text_color,
+                        set: (value) => {
+                            config.text_color = value;
+                            window.elementSdk.setConfig({ text_color: value });
+                        }
+                    },
+                    {
+                        get: () => config.primary_action_color || defaultConfig.primary_action_color,
+                        set: (value) => {
+                            config.primary_action_color = value;
+                            window.elementSdk.setConfig({ primary_action_color: value });
+                        }
+                    },
+                    {
+                        get: () => config.secondary_action_color || defaultConfig.secondary_action_color,
+                        set: (value) => {
+                            config.secondary_action_color = value;
+                            window.elementSdk.setConfig({ secondary_action_color: value });
+                        }
+                    }
+                ],
+                borderables: [],
+                fontEditable: {
+                    get: () => config.font_family || defaultConfig.font_family,
+                    set: (value) => {
+                        config.font_family = value;
+                        window.elementSdk.setConfig({ font_family: value });
+                    }
+                },
+                fontSizeable: {
+                    get: () => config.font_size || defaultConfig.font_size,
+                    set: (value) => {
+                        config.font_size = value;
+                        window.elementSdk.setConfig({ font_size: value });
+                    }
+                }
+            }),
+            mapToEditPanelValues: (config) => new Map([
+                ["page_title", config.page_title || defaultConfig.page_title],
+                ["page_subtitle", config.page_subtitle || defaultConfig.page_subtitle],
+                ["students_title", config.students_title || defaultConfig.students_title],
+                ["students_note", config.students_note || defaultConfig.students_note],
+                ["group_size_title", config.group_size_title || defaultConfig.group_size_title],
+                ["create_groups_button", config.create_groups_button || defaultConfig.create_groups_button],
+                ["max_rating", config.max_rating || defaultConfig.max_rating],
+                ["progress_msg_1", config.progress_msg_1 || defaultConfig.progress_msg_1],
+                ["progress_msg_2", config.progress_msg_2 || defaultConfig.progress_msg_2],
+                ["progress_msg_3", config.progress_msg_3 || defaultConfig.progress_msg_3]
+            ])
+        };
+
+        window.elementSdk.init(element);
+        initApp();
+    </script>
+ <script>(function(){function c(){var b=a.contentDocument||a.contentWindow.document;if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'9a7d19d1e023b435',t:'MTc2NDcwMjM4MC4wMDAwMDA='};var a=document.createElement('script');a.nonce='';a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+</html>
